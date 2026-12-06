@@ -1,0 +1,7 @@
+IMPORTANT: This is the R2-free version. Do not add an R2 bucket or R2 binding.
+
+Before deploying, copy the existing church logo from your repository's images folder to: public/images/church-logo.png
+
+The project uses the existing D1 database `church-ministry-db` and binding name DB. It does not upload media files; videos are linked to YouTube.
+
+Set Worker secrets ADMIN_EMAIL and ADMIN_PASSWORD in Cloudflare. Do not put credentials in repository files or share them in chat.
