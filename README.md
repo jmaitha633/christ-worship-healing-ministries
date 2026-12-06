@@ -1,20 +1,58 @@
-# Christ Worship and Healing Ministries
+# Christ Worship And Healing Ministries — Cloudflare starter
 
-Free-plan Cloudflare Worker + D1 website package. It includes the public church website, membership applications, administrator approval with sequential 4N numbers, events, announcements, prayer requests and private administrator replies.
+This is a starter package for the church website. It is designed to be copied into
+your existing GitHub repository, not to overwrite your existing project blindly.
 
-## Free-plan storage choice
-This version does not use Cloudflare R2 and does not support direct photo/video uploads. Church videos are linked through the official YouTube channel: https://www.youtube.com/@Jkitsao. Keep the existing `images/church-logo.png` in `public/images/church-logo.png` (copy it from your current GitHub repository).
+## Included
+- Public members website: welcome, daily verse, events, sermons/videos, gallery,
+  WhatsApp question link, contact details.
+- Admin page at `/admin.html`.
+- Cloudflare Pages Functions API.
+- D1 schema for events, verses, media and livestream settings.
+- R2 bucket binding for uploaded media.
+- Admin email allowlist checked by the API.
 
-## Cloudflare setup
-- `wrangler.jsonc` already contains the D1 database ID for `church-ministry-db`.
-- The D1 binding is named `DB`; static assets binding is `ASSETS`. No R2 binding is needed.
-- Create Worker secrets `ADMIN_EMAIL` and `ADMIN_PASSWORD` in Cloudflare. Use your own email and a unique password of at least 12 characters. Never put the password in GitHub or send it in chat.
-- The SQL tables have already been created in the D1 database. Do not run the migration again unless needed.
-- Deploy this Worker project using Wrangler (`npm install` then `npm run deploy`) or configure a Git-connected build with the same project files.
+## Important security setup
+1. Protect `/admin.html` and `/api/*` with **Cloudflare Access**. Create an Access
+   application for your site and allow only the email addresses of authorised
+   administrators. Add every authorised administrator to the Access policy.
+2. In Pages project settings, add environment variable `ADMIN_EMAILS` with the
+   comma-separated exact email addresses of admins, for example:
+   `pastor@example.com,media@example.com`
+3. Create a D1 database and apply `migrations/0001_init.sql`.
+4. Create an R2 bucket and bind it as `MEDIA_BUCKET`.
+5. Set `WHATSAPP_NUMBER` as a Pages environment variable, digits only with country
+   code (Kenya example: `2547XXXXXXXX`). Update the same value in `public/config.js`
+   if you want a client-side default.
+6. Update the church contact details and branding in `public/config.js`.
 
-## Important
-The package is not live until deployed and tested. Test the public forms and `/admin.html` after deployment. Admin replies are stored in the dashboard and are not sent automatically by SMS/email. The site does not provide member logins or a public member directory. Add a privacy notice and collect only necessary personal data.
+Do not rely on hiding the admin link as security. Cloudflare Access plus the
+server-side `ADMIN_EMAILS` allowlist are both required.
 
-Church YouTube: https://www.youtube.com/@Jkitsao
-Pastor WhatsApp: https://wa.me/254743410685
-Sunday service: 8:00 AM–1:00 PM
+## Cloudflare Pages bindings
+In your Pages project settings, add:
+- D1 database binding: `DB` -> your D1 database
+- R2 bucket binding: `MEDIA_BUCKET` -> your R2 bucket
+- Environment variable: `ADMIN_EMAILS`
+- Environment variable: `WHATSAPP_NUMBER`
+
+You can also use the included `wrangler.toml` as a reference. Replace the
+placeholder database and bucket names/IDs with your actual resources.
+
+## Deploy
+- Copy the contents of this package into your existing repository, preserving
+  any existing assets you want to keep.
+- Commit and push to GitHub.
+- Deploy the repository through Cloudflare Pages.
+- Run the SQL migration against your D1 database.
+- Test public pages and admin access using an authorised and an unauthorised account.
+
+## Upload notes
+The sample upload endpoint accepts files up to 25 MB per request. This is a
+conservative starter limit. For large videos, use a multipart/resumable upload
+workflow or upload directly to R2 using a controlled presigned-upload design.
+Never make the R2 bucket public just to enable uploads.
+
+## WhatsApp questions
+Member questions open WhatsApp directly. This starter does not save questions
+to the website or D1 database.

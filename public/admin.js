@@ -1,25 +1,18 @@
-const $ = s => document.querySelector(s);
-async function api(path, options={}) {
-  const response=await fetch(path,{...options,headers:{...(options.body instanceof FormData?{}:{"content-type":"application/json"}),...(options.headers||{})}});
-  const data=await response.json().catch(()=>({error:"Unexpected server response"}));
-  if(!response.ok)throw new Error(data.error||"Request failed");
-  return data;
+const statusBox=document.getElementById("admin-status"), toolsBox=document.getElementById("admin-tools");
+async function api(path,options={}){const r=await fetch(path,{...options,headers:{...(options.headers||{})}});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||`Request failed (${r.status})`);return data;}
+function formData(form){return Object.fromEntries(new FormData(form).entries());}
+async function init(){
+ try{await api("/api/admin");toolsBox.hidden=false;statusBox.textContent="Administrator access verified.";statusBox.classList.remove("error");await refresh();}
+ catch(e){statusBox.textContent="Access denied or setup incomplete. Sign in with an authorised Cloudflare Access account, then check the deployment settings.";statusBox.classList.add("error");}
 }
-function node(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;}
-function item(parent,title,details){const box=node("article","admin-item");box.append(node("strong","",title));(details||[]).forEach(t=>box.append(node("p","",t)));parent.append(box);return box;}
-function button(label,action,kind=""){const b=node("button","small-btn "+kind,label);b.type="button";b.addEventListener("click",action);return b;}
-function showMessage(selector,msg){$(selector).textContent=msg;}
-function formDataObject(form){return Object.fromEntries(new FormData(form).entries());}
-async function checkSession(){try{const d=await api("/api/admin/me");showDashboard(d.admin.email);}catch{$("#loginPanel").hidden=false;$("#dashboard").hidden=true;}}
-function showDashboard(email){$("#loginPanel").hidden=true;$("#dashboard").hidden=false;$("#adminEmail").textContent="Signed in as "+email;loadAll();}
-$("#loginForm").addEventListener("submit",async e=>{e.preventDefault();showMessage("#loginMessage","Signing in…");const d=formDataObject(e.currentTarget);try{const r=await api("/api/admin/login",{method:"POST",body:JSON.stringify(d)});e.currentTarget.reset();showDashboard(r.email);}catch(err){showMessage("#loginMessage",err.message);}});
-$("#logoutBtn").addEventListener("click",async()=>{await api("/api/admin/logout",{method:"POST"});$("#dashboard").hidden=true;$("#loginPanel").hidden=false;});
-document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".dash-section").forEach(s=>s.hidden=s.id!==b.dataset.tab);}));
-async function loadAll(){await Promise.all([loadMembers(),loadEvents(),loadAnnouncements(),loadPrayers()]);}
-async function loadMembers(){const box=$("#membersAdmin");box.replaceChildren();try{const d=await api("/api/admin/members");if(!d.members.length)box.append(node("p","empty","No membership applications yet."));d.members.forEach(m=>{const x=item(box,m.full_name,[`Phone: ${m.phone}`,`Email: ${m.email||"Not provided"} • Location: ${m.location||"Not provided"}`,`Message: ${m.message||"None"}`,`Status: ${m.status}${m.member_number?" • Member number: "+m.member_number:""}`,`Submitted: ${m.created_at}`]);if(m.status==="pending"){const actions=node("div","admin-actions");actions.append(button("Approve and assign 4N number",async()=>{await api(`/api/admin/members/${m.id}/approve`,{method:"POST"});loadMembers();},"good"),button("Decline",async()=>{await api(`/api/admin/members/${m.id}/decline`,{method:"POST"});loadMembers();},"danger"));x.append(actions);}});}catch(e){box.append(node("p","empty",e.message));}}
-async function loadEvents(){const box=$("#eventsAdmin");box.replaceChildren();try{const d=await api("/api/admin/events");d.events.forEach(e=>{const x=item(box,e.title,[`${e.event_date||"Date not set"} ${e.event_time||""}`,e.location||"",e.description,`Published: ${e.is_published?"Yes":"No"}`]);const a=node("div","admin-actions");a.append(button("Edit",()=>{const f=$("#eventForm");Object.entries(e).forEach(([k,v])=>{if(f.elements[k])f.elements[k].value=v??"";});window.scrollTo({top:0,behavior:"smooth"});}),button("Delete",async()=>{if(confirm("Delete this event?")){await api(`/api/admin/events/${e.id}`,{method:"DELETE"});loadEvents();}},"danger"));x.append(a);});}catch(e){box.append(node("p","empty",e.message));}}
-$("#eventForm").addEventListener("submit",async e=>{e.preventDefault();const b=formDataObject(e.currentTarget);b.id=Number(b.id||0);try{await api("/api/admin/events",{method:"POST",body:JSON.stringify(b)});e.currentTarget.reset();showMessage("#eventMessage","Event saved.");loadEvents();}catch(err){showMessage("#eventMessage",err.message);}});
-async function loadAnnouncements(){const box=$("#announcementsAdmin");box.replaceChildren();try{const d=await api("/api/admin/announcements");d.announcements.forEach(a=>{const x=item(box,a.title,[a.body,`Published: ${a.is_published?"Yes":"No"}`]);x.append(button("Delete",async()=>{if(confirm("Delete this announcement?")){await api(`/api/admin/announcements/${a.id}`,{method:"DELETE"});loadAnnouncements();}},"danger"));});}catch(e){box.append(node("p","empty",e.message));}}
-$("#announcementForm").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/announcements",{method:"POST",body:JSON.stringify(formDataObject(e.currentTarget))});e.currentTarget.reset();showMessage("#announcementMessage","Announcement published.");loadAnnouncements();}catch(err){showMessage("#announcementMessage",err.message);}});
-async function loadPrayers(){const box=$("#prayersAdmin");box.replaceChildren();try{const d=await api("/api/admin/prayers");if(!d.prayers.length)box.append(node("p","empty","No prayer requests yet."));d.prayers.forEach(p=>{const x=item(box,p.full_name,[`Contact: ${p.contact||"Not provided"}`,p.request_text,`Status: ${p.status}`,p.admin_reply?`Administrator reply: ${p.admin_reply}`:""]);if(p.status!=="replied"){const area=document.createElement("textarea");area.placeholder="Write a reply for the church's records";area.rows=3;area.maxLength=3000;x.append(area,button("Save reply",async()=>{try{await api(`/api/admin/prayers/${p.id}/reply`,{method:"POST",body:JSON.stringify({reply:area.value})});loadPrayers();}catch(e){alert(e.message);}},"good"));}});}catch(e){box.append(node("p","empty",e.message));}}
-checkSession();
+async function refresh(){
+ const d=await api("/api/admin");
+ document.getElementById("admin-events").innerHTML=(d.events||[]).map(x=>`<p>${esc(x.title)} — ${esc(x.event_date)}</p>`).join("")||"No events yet.";
+ document.getElementById("admin-media").innerHTML=(d.media||[]).map(x=>`<p>${esc(x.title||x.filename)} (${esc(x.media_type)})</p>`).join("")||"No media yet.";
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+document.getElementById("verse-form").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/verse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(formData(e.target))});e.target.reset();alert("Verse published.");}catch(x){alert(x.message)}});
+document.getElementById("event-form").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/event",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(formData(e.target))});e.target.reset();await refresh();alert("Event added.");}catch(x){alert(x.message)}});
+document.getElementById("live-form").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(formData(e.target))});alert("Live stream link saved.");}catch(x){alert(x.message)}});
+document.getElementById("upload-form").addEventListener("submit",async e=>{e.preventDefault();const fd=new FormData(e.target);const f=fd.get("file");if(!f)return;const body=new FormData();body.append("file",f);body.append("title",fd.get("title"));try{await api("/api/admin/upload",{method:"POST",body});e.target.reset();await refresh();alert("Upload complete.");}catch(x){alert(x.message)}});
+init();

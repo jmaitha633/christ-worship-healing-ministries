@@ -1,0 +1,13 @@
+name = "christ-worship-healing-ministries"
+compatibility_date = "2026-12-06"
+pages_build_output_dir = "./public"
+
+# Replace the placeholder IDs/names before using this file.
+[[d1_databases]]
+binding = "DB"
+database_name = "christ-worship-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "christ-worship-media"
