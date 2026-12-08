@@ -1,3 +1,4 @@
+
 name = "christ-worship-healing-ministries"
 main = "src/index.js"
 compatibility_date = "2026-12-08"
@@ -11,8 +12,4 @@ run_worker_first = true
 binding = "DB"
 database_name = "church-ministry-db"
 database_id = "a8cd6180-bf70-4524-86c1-4f7f82245861"
-migrations_dir = "migrations"
-
-[[r2_buckets]]
-binding = "MEDIA"
-bucket_name = "church-ministry-media"
+migrations_dir = "migrations-v2"
