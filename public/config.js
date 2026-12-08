@@ -1,9 +1,1 @@
-window.CHURCH_CONFIG = {
-  churchName: "Christ Worship And Healing Ministries",
-  whatsappNumber: "2547XXXXXXXX",
-  location: "Kenya",
-  email: "",
-  phone: "",
-  facebookUrl: "",
-  youtubeChannelUrl: ""
-};
+window.CHURCH_CONFIG={churchName:'Christ Worship and Healing Ministries',whatsappNumber:'254743410685',location:'Kenya',phone:'+254 743 410 685',email:'',facebookUrl:'',youtubeChannelUrl:'https://www.youtube.com/@Jkitsao'};

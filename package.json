@@ -1,9 +1,12 @@
 {
   "name": "christ-worship-healing-ministries",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "check": "node --check src/index.js && node --check public/admin.js && node --check public/site.js",
+    "test": "node tests/smoke.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

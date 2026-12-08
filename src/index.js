@@ -1,56 +1,65 @@
-import { createCloudinaryUploadSignature } from "./cloudinary.js";
-
-// IMPORTANT: This endpoint deliberately fails closed until you connect your
-// existing administrator-session check. Do not remove this guard or expose
-// Cloudinary signing to anonymous visitors.
-async function isAuthorizedChurchAdmin(request, env) {
-  // Integrate the authentication/session validation already used by your
-  // church admin portal here. No existing auth files were supplied, so this
-  // secure default denies access rather than creating an unauthenticated signer.
-  return false;
+import { cloudinaryCredentials, signUpload, deleteCloudinaryAsset, getCloudinaryAsset } from './cloudinary.js';
+const COOKIE = 'cw_admin_session', SESSION_SECONDS = 8 * 60 * 60;
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+const enc = new TextEncoder();
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+async function hmac(secret, value) { const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name:'HMAC', hash:'SHA-256' }, false, ['sign','verify']); return new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(value))); }
+function safeEqual(a,b) { if (a.length !== b.length) return false; let n=0; for(let i=0;i<a.length;i++) n |= a.charCodeAt(i)^b.charCodeAt(i); return n===0; }
+function cookieValue(request) { return (request.headers.get('Cookie') || '').split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1) || ''; }
+async function makeSession(env) { const id=crypto.randomUUID(),exp=Math.floor(Date.now()/1000)+SESSION_SECONDS; const payload=b64(enc.encode(JSON.stringify({u:env.ADMIN_USERNAME,exp,id}))); return {cookie:`${payload}.${b64(await hmac(env.ADMIN_SESSION_SECRET,payload))}`,id,exp}; }
+async function readSession(request,env) { try { if(!env.ADMIN_USERNAME||!env.ADMIN_SESSION_SECRET) return null; const [p,s,...extra]=cookieValue(request).split('.'); if(!p||!s||extra.length) return null; const expected=b64(await hmac(env.ADMIN_SESSION_SECRET,p)); if(!safeEqual(s,expected)) return null; const data=JSON.parse(new TextDecoder().decode(unb64(p))); return data.u===env.ADMIN_USERNAME && data.exp>Math.floor(Date.now()/1000) && typeof data.id==='string' ? data : null; } catch { return null; } }
+async function validSession(request,env) { try { const data=await readSession(request,env); if(!data)return false; const row=await env.DB.prepare('SELECT session_id FROM cw_admin_sessions WHERE session_id=? AND expires_at>?').bind(data.id,Math.floor(Date.now()/1000)).first(); return Boolean(row); } catch { return false; } }
+const setCookie = value => `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_SECONDS}`;
+const clearCookie = `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+async function bodyJson(req) { try { return await req.json(); } catch { throw new Error('A valid JSON request body is required'); } }
+function text(v,max=4000) { return String(v ?? '').trim().slice(0,max); }
+function sameOrigin(req) { const origin=req.headers.get('Origin'); return !origin || origin===new URL(req.url).origin; }
+async function requireAdmin(req,env) { return validSession(req,env); }
+async function adminRoute(req,env,path) {
+ if(path==='/api/admin/login' && req.method==='POST') {
+   if(!sameOrigin(req)) return json({error:'Request origin rejected'},403);
+   let b; try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)}
+   if(!env.ADMIN_USERNAME||!env.ADMIN_PASSWORD||!env.ADMIN_SESSION_SECRET) return json({error:'Administrator secrets are not fully configured.'},503);
+   const u=text(b.username,100), p=String(b.password||'');
+   if(!safeEqual(u,env.ADMIN_USERNAME)||!safeEqual(p,env.ADMIN_PASSWORD)) { await new Promise(r=>setTimeout(r,250)); return json({error:'Invalid username or password.'},401); }
+   const session=await makeSession(env); await env.DB.prepare('INSERT INTO cw_admin_sessions(session_id,expires_at) VALUES(?,?)').bind(session.id,session.exp).run(); return json({ok:true},200,{ 'set-cookie':setCookie(session.cookie) });
+ }
+ if(path==='/api/admin/logout' && req.method==='POST') { const data=await readSession(req,env); if(data) await env.DB.prepare('DELETE FROM cw_admin_sessions WHERE session_id=?').bind(data.id).run(); return json({ok:true},200,{'set-cookie':clearCookie}); }
+ if(path==='/api/admin/me' && req.method==='GET') return await requireAdmin(req,env) ? json({authenticated:true,username:env.ADMIN_USERNAME}) : json({error:'Authentication required'},401);
+ if(!await requireAdmin(req,env)) return json({error:'Authentication required'},401);
+ if(!sameOrigin(req)) return json({error:'Request origin rejected'},403);
+ if(path==='/api/admin/dashboard' && req.method==='GET') {
+   const [events,announcements,media,prayers,members,verse,settings]=await Promise.all([
+    env.DB.prepare('SELECT * FROM cw_events ORDER BY event_date DESC LIMIT 100').all(),
+    env.DB.prepare('SELECT * FROM cw_announcements ORDER BY id DESC LIMIT 100').all(),
+    env.DB.prepare('SELECT * FROM cw_media ORDER BY id DESC LIMIT 100').all(),
+    env.DB.prepare('SELECT * FROM cw_prayer_requests ORDER BY id DESC LIMIT 100').all(),
+    env.DB.prepare('SELECT * FROM cw_members ORDER BY id DESC LIMIT 100').all(),
+    env.DB.prepare('SELECT * FROM cw_verses WHERE active=1 ORDER BY id DESC LIMIT 1').first(),
+    env.DB.prepare('SELECT setting_key,setting_value FROM cw_settings').all()
+   ]);
+   return json({events:events.results,announcements:announcements.results,media:media.results,prayers:prayers.results,members:members.results,verse,settings:Object.fromEntries(settings.results.map(x=>[x.setting_key,x.setting_value]))});
+ }
+ if(path==='/api/admin/events' && req.method==='POST') { let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)} const title=text(b.title,180),date=text(b.event_date,30); if(!title||!date)return json({error:'Event title and date are required'},400); const r=await env.DB.prepare('INSERT INTO cw_events(title,event_date,event_time,location,description,published) VALUES(?,?,?,?,?,?)').bind(title,date,text(b.event_time,80),text(b.location,200),text(b.description,4000),b.published===false?0:1).run(); return json({ok:true,id:r.meta.last_row_id}); }
+ if(path==='/api/admin/announcements' && req.method==='POST') { let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)} const title=text(b.title,180),body=text(b.body,5000);if(!title||!body)return json({error:'Title and announcement text are required'},400);const r=await env.DB.prepare('INSERT INTO cw_announcements(title,body,published) VALUES(?,?,?)').bind(title,body,b.published===false?0:1).run();return json({ok:true,id:r.meta.last_row_id}); }
+ if(path==='/api/admin/verse' && req.method==='POST') { let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)}const v=text(b.verse_text,2000),ref=text(b.reference,150);if(!v||!ref)return json({error:'Verse text and reference are required'},400);await env.DB.prepare('UPDATE cw_verses SET active=0').run();await env.DB.prepare('INSERT INTO cw_verses(verse_text,reference,active) VALUES(?,?,1)').bind(v,ref).run();return json({ok:true}); }
+ if(path==='/api/admin/live' && req.method==='POST') {let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)}const url=text(b.url,1000);if(url&&!/^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url))return json({error:'Enter a valid HTTPS YouTube URL'},400);await env.DB.prepare("INSERT INTO cw_settings(setting_key,setting_value) VALUES('youtube_live_url',?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value").bind(url).run();return json({ok:true});}
+ if(path==='/api/admin/cloudinary-signature' && req.method==='POST') {let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)}try{const c=cloudinaryCredentials(env),timestamp=Math.floor(Date.now()/1000),resourceType=b.resource_type==='video'?'video':'image',publicId=`church-ministry/${crypto.randomUUID()}`,params={folder:'church-ministry',public_id:publicId,timestamp};const signed=await signUpload(env,params);return json({cloudName:c.cloudName,apiKey:c.apiKey,signature:signed.signature,timestamp,folder:'church-ministry',public_id:publicId,resource_type:resourceType});}catch(e){return json({error:e.message},503);} }
+ if(path==='/api/admin/media' && req.method==='POST') {let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)}const publicId=text(b.public_id,255),url=text(b.secure_url,1500),resource=b.resource_type==='video'?'video':'image';if(!publicId.startsWith('church-ministry/')||!url.startsWith('https://res.cloudinary.com/'))return json({error:'Invalid Cloudinary asset metadata'},400);const c=cloudinaryCredentials(env);if(!url.includes(`/${c.cloudName}/`))return json({error:'Cloudinary cloud mismatch'},400);let asset;try{asset=await getCloudinaryAsset(env,publicId,resource);}catch(e){return json({error:e.message},502);}const allowed=resource==='video'?['mp4','webm','mov']:['jpg','jpeg','png','webp','gif'];const maxBytes=resource==='video'?100*1024*1024:10*1024*1024;if(asset.public_id!==publicId||asset.resource_type!==resource||!allowed.includes(String(asset.format||'').toLowerCase())||Number(asset.bytes)>maxBytes||asset.secure_url!==url){try{await deleteCloudinaryAsset(env,publicId,resource)}catch{}return json({error:'Uploaded file failed server-side type, size or asset verification and was rejected.'},415);}const r=await env.DB.prepare('INSERT INTO cw_media(public_id,secure_url,resource_type,format,bytes,title,description,published) VALUES(?,?,?,?,?,?,?,1)').bind(publicId,url,resource,text(asset.format,30),Math.max(0,Number(asset.bytes)||0),text(b.title,180),text(b.description,1000)).run();return json({ok:true,id:r.meta.last_row_id});}
+ const match=path.match(/^\/api\/admin\/(events|announcements|media|prayers|members)\/(\d+)$/);
+ if(match && ['PATCH','DELETE'].includes(req.method)) {const [,kind,id]=match, table={events:'cw_events',announcements:'cw_announcements',media:'cw_media',prayers:'cw_prayer_requests',members:'cw_members'}[kind];if(req.method==='DELETE'){if(kind==='media'){const item=await env.DB.prepare('SELECT public_id,resource_type FROM cw_media WHERE id=?').bind(id).first();if(item){try{await deleteCloudinaryAsset(env,item.public_id,item.resource_type)}catch(e){return json({error:e.message},502)}}}await env.DB.prepare(`DELETE FROM ${table} WHERE id=?`).bind(id).run();return json({ok:true});}let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)}if(kind==='events')await env.DB.prepare('UPDATE cw_events SET title=?,event_date=?,event_time=?,location=?,description=?,published=? WHERE id=?').bind(text(b.title,180),text(b.event_date,30),text(b.event_time,80),text(b.location,200),text(b.description,4000),b.published?1:0,id).run();else if(kind==='announcements')await env.DB.prepare('UPDATE cw_announcements SET title=?,body=?,published=? WHERE id=?').bind(text(b.title,180),text(b.body,5000),b.published?1:0,id).run();else if(kind==='media')await env.DB.prepare('UPDATE cw_media SET title=?,description=?,published=? WHERE id=?').bind(text(b.title,180),text(b.description,1000),b.published?1:0,id).run();else await env.DB.prepare(`UPDATE ${table} SET status=? WHERE id=?`).bind(text(b.status,30),id).run();return json({ok:true});}
+ return json({error:'Admin endpoint not found'},404);
 }
-
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" }
-  });
+async function publicRoute(req,env,path) {
+ if(req.method==='GET' && path==='/api/public') {const [verse,events,announcements,media,live]=await Promise.all([
+  env.DB.prepare('SELECT verse_text,reference FROM cw_verses WHERE active=1 ORDER BY id DESC LIMIT 1').first(),
+  env.DB.prepare("SELECT id,title,event_date,event_time,location,description FROM cw_events WHERE published=1 AND event_date >= date('now') ORDER BY event_date LIMIT 30").all(),
+  env.DB.prepare('SELECT id,title,body,created_at FROM cw_announcements WHERE published=1 ORDER BY id DESC LIMIT 30').all(),
+  env.DB.prepare('SELECT id,secure_url,url,resource_type AS media_type,format,title,description,created_at FROM cw_media WHERE published=1 ORDER BY id DESC LIMIT 80').all(),
+  env.DB.prepare("SELECT setting_value FROM cw_settings WHERE setting_key='youtube_live_url'").first()
+ ]);return json({verse,events:events.results,announcements:announcements.results,media:media.results.map(x=>({...x,url:x.secure_url,media_type:x.resource_type})),liveUrl:live?.setting_value||''},200,{'cache-control':'public, max-age=60'}); }
+ if(req.method==='POST' && (path==='/api/prayer'||path==='/api/membership')) {let b;try{b=await bodyJson(req)}catch(e){return json({error:e.message},400)}if(path==='/api/prayer'){const msg=text(b.message,3000);if(!msg)return json({error:'Please enter your prayer request'},400);await env.DB.prepare('INSERT INTO cw_prayer_requests(name,contact,message) VALUES(?,?,?)').bind(text(b.name,120),text(b.contact,160),msg).run();}else{const name=text(b.full_name,160);if(!name)return json({error:'Your name is required'},400);await env.DB.prepare('INSERT INTO cw_members(full_name,phone,email,message) VALUES(?,?,?,?)').bind(name,text(b.phone,80),text(b.email,160),text(b.message,2000)).run();}return json({ok:true});}
+ return null;
 }
-
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-
-    if (url.pathname === "/api/admin/cloudinary-signature" && request.method === "POST") {
-      if (!(await isAuthorizedChurchAdmin(request, env))) {
-        return json({ error: "Unauthorized. Connect the existing admin-session check first." }, 401);
-      }
-
-      let body;
-      try {
-        body = await request.json();
-      } catch {
-        return json({ error: "Invalid JSON body" }, 400);
-      }
-
-      const folder = "church-ministry";
-      const timestamp = Math.floor(Date.now() / 1000);
-      const params = { folder, timestamp };
-
-      try {
-        const signed = await createCloudinaryUploadSignature(env, params);
-        return json({
-          cloudName: signed.cloudName,
-          apiKey: signed.apiKey,
-          timestamp,
-          folder,
-          signature: signed.signature
-        });
-      } catch (error) {
-        return json({ error: error.message || "Cloudinary configuration error" }, 500);
-      }
-    }
-
-    return env.ASSETS.fetch(request);
-  }
-};
+export default { async fetch(request,env) { const url=new URL(request.url),path=url.pathname;try{if(path.startsWith('/api/admin/'))return await adminRoute(request,env,path);const response=await publicRoute(request,env,path);if(response)return response;if(path.startsWith('/api/'))return json({error:'API endpoint not found'},404);return env.ASSETS.fetch(request);}catch(e){return json({error:'The request could not be completed. Check Worker logs and D1 configuration.'},500);} } };

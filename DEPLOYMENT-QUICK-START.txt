@@ -1,0 +1,7 @@
+1. Back up your GitHub repository.
+2. Upload the contents of this folder to the repository root on main.
+3. In Cloudflare Worker settings, add secrets ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_SESSION_SECRET and CLOUDINARY_URL.
+4. Set ADMIN_USERNAME to CHRISTWORSHIPMALINDI; use a strong private password; generate ADMIN_SESSION_SECRET with openssl rand -hex 32.
+5. Apply migrations: npx wrangler d1 migrations apply church-ministry-db --remote
+6. Deploy: npm install && npx wrangler deploy
+7. Test /admin.html, create a test event, and upload a small test image.
