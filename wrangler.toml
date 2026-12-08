@@ -1,13 +1,18 @@
 name = "christ-worship-healing-ministries"
-compatibility_date = "2026-12-06"
-pages_build_output_dir = "./public"
+main = "src/index.js"
+compatibility_date = "2026-12-08"
 
-# Replace the placeholder IDs/names before using this file.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
 [[d1_databases]]
 binding = "DB"
-database_name = "christ-worship-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_name = "church-ministry-db"
+database_id = "a8cd6180-bf70-4524-86c1-4f7f82245861"
+migrations_dir = "migrations"
 
 [[r2_buckets]]
-binding = "MEDIA_BUCKET"
-bucket_name = "christ-worship-media"
+binding = "MEDIA"
+bucket_name = "church-ministry-media"

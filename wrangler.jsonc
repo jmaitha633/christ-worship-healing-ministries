@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "christ-worship-healing-ministries-new",
+  "name": "christ-worship-healing-ministries",
   "main": "src/index.js",
   "compatibility_date": "2026-12-08",
   "assets": {
@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "church-ministry-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "a8cd6180-bf70-4524-86c1-4f7f82245861",
       "migrations_dir": "migrations"
     }
   ],
