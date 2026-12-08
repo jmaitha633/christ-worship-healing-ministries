@@ -1,18 +1,13 @@
-const statusBox=document.getElementById("admin-status"), toolsBox=document.getElementById("admin-tools");
-async function api(path,options={}){const r=await fetch(path,{...options,headers:{...(options.headers||{})}});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||`Request failed (${r.status})`);return data;}
-function formData(form){return Object.fromEntries(new FormData(form).entries());}
-async function init(){
- try{await api("/api/admin");toolsBox.hidden=false;statusBox.textContent="Administrator access verified.";statusBox.classList.remove("error");await refresh();}
- catch(e){statusBox.textContent="Access denied or setup incomplete. Sign in with an authorised Cloudflare Access account, then check the deployment settings.";statusBox.classList.add("error");}
-}
-async function refresh(){
- const d=await api("/api/admin");
- document.getElementById("admin-events").innerHTML=(d.events||[]).map(x=>`<p>${esc(x.title)} — ${esc(x.event_date)}</p>`).join("")||"No events yet.";
- document.getElementById("admin-media").innerHTML=(d.media||[]).map(x=>`<p>${esc(x.title||x.filename)} (${esc(x.media_type)})</p>`).join("")||"No media yet.";
-}
-function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-document.getElementById("verse-form").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/verse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(formData(e.target))});e.target.reset();alert("Verse published.");}catch(x){alert(x.message)}});
-document.getElementById("event-form").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/event",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(formData(e.target))});e.target.reset();await refresh();alert("Event added.");}catch(x){alert(x.message)}});
-document.getElementById("live-form").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(formData(e.target))});alert("Live stream link saved.");}catch(x){alert(x.message)}});
-document.getElementById("upload-form").addEventListener("submit",async e=>{e.preventDefault();const fd=new FormData(e.target);const f=fd.get("file");if(!f)return;const body=new FormData();body.append("file",f);body.append("title",fd.get("title"));try{await api("/api/admin/upload",{method:"POST",body});e.target.reset();await refresh();alert("Upload complete.");}catch(x){alert(x.message)}});
-init();
+const $=s=>document.querySelector(s);
+async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{...(opts.body instanceof FormData?{}:{'content-type':'application/json'}),...(opts.headers||{})},credentials:'same-origin'});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||'Request failed');return j}
+async function check(){try{await api('/api/admin/me');showDashboard()}catch{showLogin()}}
+function showLogin(){$('#loginPanel').hidden=false;$('#dashboard').hidden=true}
+function showDashboard(){$('#loginPanel').hidden=true;$('#dashboard').hidden=false;loadLists()}
+$('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));$('#loginStatus').textContent='Signing in…';try{await api('/api/admin/login',{method:'POST',body:JSON.stringify(f)});e.target.reset();showDashboard()}catch(err){$('#loginStatus').textContent=err.message}});
+$('#logoutBtn').addEventListener('click',async()=>{await api('/api/admin/logout',{method:'POST'});showLogin()});
+function formHandler(id,path){$(id).addEventListener('submit',async e=>{e.preventDefault();const form=e.target, status=form.querySelector('.form-status');status.textContent='Saving…';try{await api(path,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});form.reset();status.textContent='Published successfully.'}catch(err){status.textContent=err.message}})}
+formHandler('#eventForm','/api/admin/events');formHandler('#announcementForm','/api/admin/announcements');
+$('#uploadForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.target,status=form.querySelector('.form-status');status.textContent='Uploading…';try{await api('/api/admin/media',{method:'POST',body:new FormData(form)});form.reset();status.textContent='Upload complete. It is now available on the public website.'}catch(err){status.textContent=err.message}});
+async function loadLists(){try{const [p,m]=await Promise.all([api('/api/admin/prayers'),api('/api/admin/members')]);$('#prayerAdmin').innerHTML=p.length?p.map(x=>`<p><b>${safe(x.name||'Anonymous')}</b><br>${safe(x.message)}<br><a href="https://wa.me/${safe((x.contact||'').replace(/\D/g,''))}" target="_blank">WhatsApp contact</a></p>`).join(''):'No prayer requests yet.';$('#memberAdmin').innerHTML=m.length?m.map(x=>`<p><b>${safe(x.full_name)}</b><br>${safe(x.phone)} · ${safe(x.email)}</p>`).join(''):'No membership enquiries yet.'}catch(e){$('#prayerAdmin').textContent=e.message;$('#memberAdmin').textContent=e.message}}
+function safe(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+check();

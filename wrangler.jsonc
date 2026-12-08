@@ -1,8 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "christ-worship-healing-ministries",
+  "name": "christ-worship-healing-ministries-new",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-06",
+  "compatibility_date": "2026-12-08",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -12,8 +12,14 @@
     {
       "binding": "DB",
       "database_name": "church-ministry-db",
-      "database_id": "a8cd6180-bf70-4524-86c1-4f7f82245861",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
       "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "church-ministry-media"
     }
   ]
 }

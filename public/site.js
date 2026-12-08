@@ -1,33 +1,11 @@
-const $ = s => document.querySelector(s);
-$("#year").textContent = new Date().getFullYear();
-$("#menuBtn").addEventListener("click",()=>$("#nav").classList.toggle("open"));
-document.querySelectorAll("nav a").forEach(a=>a.addEventListener("click",()=>$("#nav").classList.remove("open")));
-async function api(path, options={}) {
-  const response = await fetch(path,{...options,headers:{...(options.body instanceof FormData?{}:{"content-type":"application/json"}),...(options.headers||{})}});
-  const data = await response.json().catch(()=>({error:"Unexpected server response"}));
-  if(!response.ok) throw new Error(data.error||"Request failed");
-  return data;
-}
-function el(tag, cls, text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
-async function loadPublic(){
-  try{
-    const [events,news]=await Promise.all([api("/api/events"),api("/api/announcements")]);
-    const eventBox=$("#eventList");eventBox.replaceChildren();
-    if(!events.events.length)eventBox.append(el("p","empty","No upcoming events have been published yet."));
-    events.events.forEach(e=>{const card=el("article","card event");card.append(el("h3","",e.title));if(e.event_date)card.append(el("p","event-date",e.event_date));if(e.event_time)card.append(el("p","",e.event_time));if(e.location)card.append(el("p","",e.location));card.append(el("p","",e.description));eventBox.append(card);});
-    const mediaBox=$("#mediaList");
-    mediaBox.replaceChildren(el("p","empty","Watch the ministry videos and services on our official YouTube channel."));
-    const newsBox=$("#announcementList");newsBox.replaceChildren();
-    if(!news.announcements.length)newsBox.append(el("p","empty","No new announcements."));
-    news.announcements.forEach(a=>{const card=el("article","card");card.append(el("h3","",a.title),el("p","",a.body));newsBox.append(card);});
-  }catch(e){console.error(e);["#eventList","#announcementList"].forEach(s=>$(s).replaceChildren(el("p","empty","Website content is temporarily unavailable. Please try again later.")));}
-}
-async function submitForm(form, endpoint, messageSelector){
-  const message=$(messageSelector);message.textContent="Sending…";
-  const data=Object.fromEntries(new FormData(form).entries());
-  try{const result=await api(endpoint,{method:"POST",body:JSON.stringify(data)});message.textContent=result.message;form.reset();}
-  catch(e){message.textContent=e.message;}
-}
-$("#memberForm").addEventListener("submit",e=>{e.preventDefault();submitForm(e.currentTarget,"/api/membership","#memberMessage");});
-$("#prayerForm").addEventListener("submit",e=>{e.preventDefault();submitForm(e.currentTarget,"/api/prayer","#prayerMessage");});
-loadPublic();
+const $=(s)=>document.querySelector(s);
+$('#year').textContent=new Date().getFullYear();
+$('#menuBtn').addEventListener('click',()=>$('#nav').classList.toggle('open'));
+async function getData(path){const r=await fetch(path);if(!r.ok)throw new Error('Could not load');return r.json()}
+function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+getData('/api/events').then(items=>{$('#eventList').innerHTML=items.length?items.map(x=>`<article class="item-card"><span class="date">${esc(x.event_date)} ${esc(x.event_time)}</span><h3>${esc(x.title)}</h3><p>${esc(x.description)}</p><small>${esc(x.location)}</small></article>`).join(''):'<p class="muted">New events will be announced here. Please check back soon.</p>'}).catch(()=>$('#eventList').innerHTML='<p class="muted">Events will appear here after the website is connected to its database.</p>');
+getData('/api/announcements').then(items=>{$('#announcementList').innerHTML=items.length?items.map(x=>`<article class="update"><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p></article>`).join(''):'<p class="muted">No announcements at the moment.</p>'}).catch(()=>$('#announcementList').innerHTML='<p class="muted">Church updates will appear here.</p>');
+getData('/api/media').then(items=>{$('#mediaList').innerHTML=items.length?items.map(x=>`<article class="item-card"><span class="date">${esc(x.media_type).toUpperCase()}</span><h3>${esc(x.title)}</h3>${x.media_type==='video'?`<video controls preload="metadata" style="width:100%" src="${x.url}"></video>`:`<img loading="lazy" alt="${esc(x.title)}" style="width:100%;max-height:220px;object-fit:cover" src="${x.url}">`}<p><a class="text-link" href="${x.url}" download>Download ↗</a></p></article>`).join(''):'<p class="muted">Photos and videos will be shared here.</p>'}).catch(()=>$('#mediaList').innerHTML='<p class="muted">Media library will appear here after setup.</p>');
+async function submitForm(form,path,status){const data=Object.fromEntries(new FormData(form));const el=$(status);el.textContent='Sending…';try{const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.error||'Could not send');el.textContent='Thank you. Your information has been received.';form.reset()}catch(e){el.textContent=e.message+' Please try again later.'}}
+$('#prayerForm').addEventListener('submit',e=>{e.preventDefault();submitForm(e.target,'/api/prayer','#prayerStatus')});
+$('#memberForm').addEventListener('submit',e=>{e.preventDefault();submitForm(e.target,'/api/membership','#memberStatus')});

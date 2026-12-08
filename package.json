@@ -1,9 +1,11 @@
 {
   "name": "christ-worship-healing-ministries",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply church-ministry-db --remote"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
