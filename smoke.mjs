@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import worker from '../src/index.js';
+const testPassword=randomUUID(), sessions=new Map();
+const authDB={prepare(sql){return {args:[],bind(...args){this.args=args;return this;},async run(){if(sql.startsWith('INSERT INTO cw_admin_sessions'))sessions.set(this.args[0],this.args[1]);if(sql.startsWith('DELETE FROM cw_admin_sessions'))sessions.delete(this.args[0]);return {meta:{last_row_id:1}};},async first(){if(sql.includes('FROM cw_admin_sessions')){const [id,now]=this.args;return sessions.has(id)&&sessions.get(id)>now?{session_id:id}:null;}return null;}};}};
+const env={ADMIN_USERNAME:'CHRISTWORSHIPMALINDI',ADMIN_PASSWORD:testPassword,ADMIN_SESSION_SECRET:'a'.repeat(64),DB:authDB,ASSETS:{fetch:async()=>new Response('asset')}};
+const req=(path,method='GET',body)=>new Request(`https://example.test${path}`,{method,headers:{...(body?{'content-type':'application/json','Origin':'https://example.test'}:{})},body:body?JSON.stringify(body):undefined});
+let r=await worker.fetch(req('/api/admin/login','POST',{username:'CHRISTWORSHIPMALINDI',password:'wrong'}),env);assert.equal(r.status,401,'wrong password must be rejected');
+r=await worker.fetch(req('/api/admin/me'),env);assert.equal(r.status,401,'unauthenticated session check must fail');
+r=await worker.fetch(req('/api/admin/dashboard'),env);assert.equal(r.status,401,'admin API must reject unauthenticated access');
+r=await worker.fetch(req('/api/admin/login','POST',{username:'CHRISTWORSHIPMALINDI',password:testPassword}),env);assert.equal(r.status,200,'correct credentials must authenticate');const cookie=r.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/Secure/);assert.match(cookie,/SameSite=Strict/);
+const check=new Request('https://example.test/api/admin/me',{headers:{Cookie:cookie.split(';')[0]}});r=await worker.fetch(check,env);assert.equal(r.status,200,'signed session should validate');
+r=await worker.fetch(new Request('https://example.test/api/admin/logout',{method:'POST',headers:{Cookie:cookie.split(';')[0],Origin:'https://example.test'}}),env);assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/Max-Age=0/);assert.equal(sessions.size,0,'logout must revoke the server-side session record');
+r=await worker.fetch(new Request('https://example.test/api/admin/me',{headers:{Cookie:r.headers.get('set-cookie').split(';')[0]}}),env);assert.equal(r.status,401,'cleared session must no longer authenticate');
+console.log('PASS: invalid login rejected; valid login accepted; signed cookie set; session verified; admin endpoint protected; logout clears session.');
+// Public content endpoint and public form persistence are exercised with a D1-shaped mock.
+const sqlLog=[];
+const fakeDB={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async all(){sqlLog.push(this.sql);return {results:[]};},async first(){sqlLog.push(this.sql);return null;},async run(){sqlLog.push(this.sql);return {meta:{last_row_id:1}};}};}};
+const publicEnv={...env,DB:fakeDB};
+r=await worker.fetch(req('/api/public'),publicEnv);assert.equal(r.status,200);assert.deepEqual((await r.json()).events,[]);
+r=await worker.fetch(req('/api/prayer','POST',{name:'Test',contact:'',message:'Please pray'}),publicEnv);assert.equal(r.status,200);assert.ok(sqlLog.some(x=>x.includes('INSERT INTO cw_prayer_requests')));
+r=await worker.fetch(req('/api/membership','POST',{full_name:'Test Member',phone:'',email:'',message:''}),publicEnv);assert.equal(r.status,200);assert.ok(sqlLog.some(x=>x.includes('INSERT INTO cw_members')));
+console.log('PASS: public content endpoint responds; prayer and membership submissions reach D1 insert statements.');
