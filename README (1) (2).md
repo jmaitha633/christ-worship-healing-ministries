@@ -1,0 +1,1 @@
+These are archived copies of the original migration files. They are not in the active Wrangler migrations directory. The original repository contained two different migrations with the same 0001 prefix and different schemas. Do not move both into the active migration directory or apply them blindly. The active config uses migrations-v2 for additive `cw_` tables.
